@@ -1,0 +1,3 @@
+import requests
+# https://cn-jz3k.onrender.com
+print(requests.get("https://cn-jz3k.onrender.com/experiment/19?view=true").text)
