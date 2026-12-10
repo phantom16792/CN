@@ -1,5 +1,5 @@
 
-server.cpp
+// server.cpp
 
 #include <iostream>
 #include <winsock2.h>
@@ -101,7 +101,7 @@ int main() {
     return 0;
 }
 
-client.cpp
+// client.cpp
 
 
 #include <iostream>
@@ -198,6 +198,6 @@ int main() {
 
     return 0;
 }
-start server
- g++ 10client.cpp -o 10client -lws2_32
-.\10client
+// start server
+//  g++ 10client.cpp -o 10client -lws2_32
+// .\10client
