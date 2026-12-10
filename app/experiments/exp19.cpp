@@ -1,31 +1,333 @@
-// Exp 19: UDP multithreaded chat. Compile: g++ -std=c++17 -pthread exp19.cpp -o exp19
-// ./exp19 server | ./exp19 client <ip> <nickname>      Wireshark: udp.port == 6019
-#include <bits/stdc++.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
+// server code 
+
+
+#include <iostream>
+#include <string>
+#include <thread>
+#include <vector>
+#include <mutex>
+#include <cstring>
+
 #include <unistd.h>
-#include <netdb.h>
-#include <endian.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+
 using namespace std;
-static sockaddr_in mkaddr(const char*ip,int port){sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(port);inet_pton(AF_INET,ip,&a.sin_addr);return a;}
-static int tcpListen(int port){int s=socket(AF_INET,SOCK_STREAM,0),o=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&o,sizeof o);sockaddr_in a=mkaddr("0.0.0.0",port);if(bind(s,(sockaddr*)&a,sizeof a)<0){perror("bind");exit(1);}listen(s,10);return s;}
-static int tcpConnect(const char*ip,int port){int s=socket(AF_INET,SOCK_STREAM,0);sockaddr_in a=mkaddr(ip,port);if(connect(s,(sockaddr*)&a,sizeof a)<0){perror("connect");exit(1);}return s;}
-static int udpSocket(int port,double timeoutSec){int s=socket(AF_INET,SOCK_DGRAM,0);if(port){sockaddr_in a=mkaddr("0.0.0.0",port);if(bind(s,(sockaddr*)&a,sizeof a)<0){perror("bind");exit(1);}}if(timeoutSec>0){timeval tv{(time_t)timeoutSec,(suseconds_t)((timeoutSec-(int)timeoutSec)*1e6)};setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof tv);}return s;}
-static bool recvAll(int s,void*buf,size_t n){char*p=(char*)buf;while(n){ssize_t r=recv(s,p,n,0);if(r<=0)return false;p+=r;n-=r;}return true;}
-const int PORT=6019;
-struct Cmp{bool operator()(const sockaddr_in&a,const sockaddr_in&b)const{return make_pair(a.sin_addr.s_addr,a.sin_port)<make_pair(b.sin_addr.s_addr,b.sin_port);}};
-map<sockaddr_in,string,Cmp> users;mutex mu;
-void work(int s,string msg,sockaddr_in a){string out;{lock_guard<mutex> g(mu);
-    if(msg.rfind("JOIN|",0)==0){users[a]=msg.substr(5);out="* "+users[a]+" joined";}
-    else if(msg=="LEAVE"){out="* "+users[a]+" left";users.erase(a);}
-    else out=(users.count(a)?users[a]:"?")+": "+msg;
-    cout<<out<<"\n";for(auto&u:users)if(Cmp()(u.first,a)||Cmp()(a,u.first)){sockaddr_in t=u.first;sendto(s,out.c_str(),out.size(),0,(sockaddr*)&t,sizeof t);}}}
-int main(int argc,char**argv){if(argc<2)return 1;
-  if(string(argv[1])=="server"){int s=udpSocket(PORT,0);cout<<"UDP chat server on "<<PORT<<"\n";
-    while(true){char b[2048];sockaddr_in f{};socklen_t fl=sizeof f;ssize_t n=recvfrom(s,b,2047,0,(sockaddr*)&f,&fl);if(n>0)thread(work,s,string(b,n),f).detach();}}
-  else{int s=udpSocket(0,0);sockaddr_in srv=mkaddr(argv[2],PORT);string nick=argc>3?argv[3]:"user",j="JOIN|"+nick;sendto(s,j.c_str(),j.size(),0,(sockaddr*)&srv,sizeof srv);
-    thread([s]{char b[2048];ssize_t n;while((n=recvfrom(s,b,2047,0,0,0))>0)cout<<"\r"<<string(b,n)<<"\n> "<<flush;}).detach();
-    string m;cout<<"> ";while(getline(cin,m)&&m!="quit"){sendto(s,m.c_str(),m.size(),0,(sockaddr*)&srv,sizeof srv);cout<<"> ";}
-    sendto(s,"LEAVE",5,0,(sockaddr*)&srv,sizeof srv);}
+
+#define PORT 5001
+#define BUFFER_SIZE 1024
+
+struct Client {
+    sockaddr_in address;
+};
+
+vector<Client> clients;
+mutex clientsMutex;
+
+int serverSocket;
+
+// Check whether a client is already registered
+bool isClientRegistered(const sockaddr_in& address) {
+
+    for (const auto& client : clients) {
+
+        if (client.address.sin_addr.s_addr ==
+                address.sin_addr.s_addr &&
+            client.address.sin_port ==
+                address.sin_port) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Register a new client
+void registerClient(const sockaddr_in& address) {
+
+    lock_guard<mutex> lock(clientsMutex);
+
+    if (!isClientRegistered(address)) {
+
+        clients.push_back({address});
+
+        cout << "New client registered: "
+             << inet_ntoa(address.sin_addr)
+             << ":" << ntohs(address.sin_port)
+             << endl;
+    }
+}
+
+// Broadcast message to all clients except sender
+void broadcastMessage(
+    const string& message,
+    const sockaddr_in& sender
+) {
+
+    lock_guard<mutex> lock(clientsMutex);
+
+    for (const auto& client : clients) {
+
+        if (client.address.sin_addr.s_addr !=
+                sender.sin_addr.s_addr ||
+            client.address.sin_port != sender.sin_port) {
+
+            sendto(
+                serverSocket,
+                message.c_str(),
+                message.size(),
+                0,
+                (struct sockaddr*)&client.address,
+                sizeof(client.address)
+            );
+        }
+    }
+}
+
+// Thread responsible for receiving messages
+void receiveMessages() {
+
+    char buffer[BUFFER_SIZE];
+
+    while (true) {
+
+        sockaddr_in clientAddress{};
+        socklen_t clientLength = sizeof(clientAddress);
+
+        memset(buffer, 0, sizeof(buffer));
+
+        int bytesReceived = recvfrom(
+            serverSocket,
+            buffer,
+            sizeof(buffer),
+            0,
+            (struct sockaddr*)&clientAddress,
+            &clientLength
+        );
+
+        if (bytesReceived < 0) {
+            perror("Receive failed");
+            continue;
+        }
+
+        string message(buffer, bytesReceived);
+
+        registerClient(clientAddress);
+
+        cout << "Message from "
+             << inet_ntoa(clientAddress.sin_addr)
+             << ": " << message << endl;
+
+        broadcastMessage(message, clientAddress);
+    }
+}
+
+// Thread responsible for server console messages
+void sendMessages() {
+
+    string message;
+
+    while (getline(cin, message)) {
+
+        if (message == "/exit") {
+            cout << "Server console stopped.\n";
+            break;
+        }
+
+        message = "SERVER: " + message;
+
+        lock_guard<mutex> lock(clientsMutex);
+
+        for (const auto& client : clients) {
+
+            sendto(
+                serverSocket,
+                message.c_str(),
+                message.size(),
+                0,
+                (struct sockaddr*)&client.address,
+                sizeof(client.address)
+            );
+        }
+    }
+}
+
+int main() {
+
+    sockaddr_in serverAddress{};
+
+    // Create UDP socket
+    serverSocket = socket(AF_INET, SOCK_DGRAM, 0);
+
+    if (serverSocket < 0) {
+        cerr << "Socket creation failed\n";
+        return 1;
+    }
+
+    serverAddress.sin_family = AF_INET;
+    serverAddress.sin_addr.s_addr = INADDR_ANY;
+    serverAddress.sin_port = htons(PORT);
+
+    // Bind socket
+    if (bind(
+        serverSocket,
+        (struct sockaddr*)&serverAddress,
+        sizeof(serverAddress)
+    ) < 0) {
+
+        perror("Bind failed");
+        close(serverSocket);
+        return 1;
+    }
+
+    cout << "UDP Chat Server Started!\n";
+    cout << "Listening on port " << PORT << endl;
+    cout << "Type /exit to stop server console.\n";
+
+    // Separate receiving and sending threads
+    thread receiver(receiveMessages);
+    thread sender(sendMessages);
+
+    sender.join();
+
+    close(serverSocket);
+
+    // receiver is detached because closing the socket
+    // interrupts its blocking recvfrom() on Linux.
+    receiver.detach();
+
+    return 0;
+}
+ 
+
+
+// client code
+
+
+
+#include <iostream>
+#include <string>
+#include <thread>
+#include <cstring>
+
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+
+using namespace std;
+
+#define PORT 5001
+#define BUFFER_SIZE 1024
+
+int clientSocket;
+sockaddr_in serverAddress;
+
+// Receive messages from server
+void receiveMessages() {
+
+    char buffer[BUFFER_SIZE];
+
+    while (true) {
+
+        memset(buffer, 0, sizeof(buffer));
+
+        sockaddr_in senderAddress{};
+        socklen_t senderLength = sizeof(senderAddress);
+
+        int bytesReceived = recvfrom(
+            clientSocket,
+            buffer,
+            sizeof(buffer),
+            0,
+            (struct sockaddr*)&senderAddress,
+            &senderLength
+        );
+
+        if (bytesReceived < 0) {
+            break;
+        }
+
+        cout << "\nReceived: "
+             << string(buffer, bytesReceived)
+             << "\nYou: " << flush;
+    }
+}
+
+// Send messages to server
+void sendMessages() {
+
+    string message;
+
+    while (getline(cin, message)) {
+
+        if (message == "/exit") {
+            break;
+        }
+
+        int sent = sendto(
+            clientSocket,
+            message.c_str(),
+            message.size(),
+            0,
+            (struct sockaddr*)&serverAddress,
+            sizeof(serverAddress)
+        );
+
+        if (sent < 0) {
+            perror("Send failed");
+            break;
+        }
+    }
+
+    shutdown(clientSocket, SHUT_RDWR);
+    close(clientSocket);
+}
+
+int main(int argc, char* argv[]) {
+
+    if (argc != 2) {
+        cout << "Usage: ./client <server-ip>\n";
+        return 1;
+    }
+
+    // Create UDP socket
+    clientSocket = socket(AF_INET, SOCK_DGRAM, 0);
+
+    if (clientSocket < 0) {
+        cerr << "Socket creation failed\n";
+        return 1;
+    }
+
+    serverAddress.sin_family = AF_INET;
+    serverAddress.sin_port = htons(PORT);
+
+    if (inet_pton(
+        AF_INET,
+        argv[1],
+        &serverAddress.sin_addr
+    ) <= 0) {
+
+        cerr << "Invalid server IP\n";
+        close(clientSocket);
+        return 1;
+    }
+
+    cout << "UDP Chat Client Started!\n";
+    cout << "Connected to server: " << argv[1] << endl;
+    cout << "Type /exit to leave.\n";
+
+    // Separate sending and receiving threads
+    thread receiver(receiveMessages);
+    thread sender(sendMessages);
+
+    sender.join();
+
+    // Unblock receiver and wait for it
+    shutdown(clientSocket, SHUT_RDWR);
+
+    if (receiver.joinable()) {
+        receiver.detach();
+    }
+
+    return 0;
 }
