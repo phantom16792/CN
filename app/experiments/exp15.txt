@@ -1,0 +1,32 @@
+15th 
+3 s 1 r 6p
+Borrow 2 bits from the host portion:
+- Original prefix: /24
+- Borrowed bits: 2
+- New prefix: /26
+- Subnet mask: 255.255.255.192
+- Number of subnets: 2² = 4
+- Usable hosts per subnet: 2⁶ - 2 = 62
+r0
+enable
+configure terminal
+
+interface gigabitEthernet 0/0
+ip address 192.168.1.1 255.255.255.192
+no shutdown
+exit
+
+interface gigabitEthernet 0/1
+ip address 192.168.1.65 255.255.255.192
+no shutdown
+exit
+
+interface gigabitEthernet 0/2
+ip address 192.168.1.129 255.255.255.192
+no shutdown
+exit
+
+end
+ /24 means 8 bits for host 2^3 means 3 subnets required, 
+2^2 =4 2 bits borrowed, 24+2=26
+255.255.255.192 subnet mask

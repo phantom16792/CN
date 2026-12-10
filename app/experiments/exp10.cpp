@@ -1,32 +1,343 @@
-// Exp 10: TCP sockets - Hello + File transfer. Compile: g++ -std=c++17 exp10.cpp -o exp10
-//  ./exp10 hello server | ./exp10 hello client [ip]
-//  ./exp10 file server  | ./exp10 file client [ip] <path>      Wireshark: tcp.port == 5010
-#include <bits/stdc++.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <unistd.h>
-#include <netdb.h>
-#include <endian.h>
+// server code 
+
+
+#include <iostream>
+#include <fstream>
+#include <winsock2.h>
+#include <cstdint>
+#include <string>
 using namespace std;
-static sockaddr_in mkaddr(const char*ip,int port){sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(port);inet_pton(AF_INET,ip,&a.sin_addr);return a;}
-static int tcpListen(int port){int s=socket(AF_INET,SOCK_STREAM,0),o=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&o,sizeof o);sockaddr_in a=mkaddr("0.0.0.0",port);if(bind(s,(sockaddr*)&a,sizeof a)<0){perror("bind");exit(1);}listen(s,10);return s;}
-static int tcpConnect(const char*ip,int port){int s=socket(AF_INET,SOCK_STREAM,0);sockaddr_in a=mkaddr(ip,port);if(connect(s,(sockaddr*)&a,sizeof a)<0){perror("connect");exit(1);}return s;}
-static int udpSocket(int port,double timeoutSec){int s=socket(AF_INET,SOCK_DGRAM,0);if(port){sockaddr_in a=mkaddr("0.0.0.0",port);if(bind(s,(sockaddr*)&a,sizeof a)<0){perror("bind");exit(1);}}if(timeoutSec>0){timeval tv{(time_t)timeoutSec,(suseconds_t)((timeoutSec-(int)timeoutSec)*1e6)};setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof tv);}return s;}
-static bool recvAll(int s,void*buf,size_t n){char*p=(char*)buf;while(n){ssize_t r=recv(s,p,n,0);if(r<=0)return false;p+=r;n-=r;}return true;}
-const int PORT=5010;
-int main(int argc,char**argv){if(argc<3){cout<<"usage: exp10 hello|file server|client [ip] [path]\n";return 1;}
-  string kind=argv[1],role=argv[2],ip=argc>3?argv[3]:"127.0.0.1";
-  if(kind=="hello"){
-    if(role=="server"){int c=accept(tcpListen(PORT),0,0);char b[1024]={};recv(c,b,1023,0);cout<<"Client says: "<<b<<"\n";const char*m="Hello Client, this is Server!";send(c,m,strlen(m),0);close(c);}
-    else{int s=tcpConnect(ip.c_str(),PORT);const char*m="Hello Server, this is Client!";send(s,m,strlen(m),0);char b[1024]={};recv(s,b,1023,0);cout<<"Server says: "<<b<<"\n";close(s);}}
-  else if(role=="server"){int c=accept(tcpListen(PORT),0,0);uint32_t nl;recvAll(c,&nl,4);nl=ntohl(nl);string name(nl,0);recvAll(c,&name[0],nl);uint64_t sz;recvAll(c,&sz,8);sz=be64toh(sz);
-    string out="received_"+name.substr(name.find_last_of('/')+1);ofstream f(out,ios::binary);vector<char> buf(4096);uint64_t got=0;
-    while(got<sz){ssize_t r=recv(c,buf.data(),min<uint64_t>(buf.size(),sz-got),0);if(r<=0)break;f.write(buf.data(),r);got+=r;}
-    cout<<"Saved "<<out<<" ("<<got<<" bytes)\n";send(c,"OK",2,0);close(c);}
-  else{string path=argv[argc-1];ifstream f(path,ios::binary);if(!f){cerr<<"cannot open file\n";return 1;}f.seekg(0,ios::end);uint64_t sz=f.tellg();f.seekg(0);
-    int s=tcpConnect(ip.c_str(),PORT);string name=path.substr(path.find_last_of('/')+1);uint32_t nl=htonl(name.size());uint64_t bs=htobe64(sz);
-    send(s,&nl,4,0);send(s,name.c_str(),name.size(),0);send(s,&bs,8,0);vector<char> buf(4096);
-    while(f){f.read(buf.data(),buf.size());if(f.gcount())send(s,buf.data(),f.gcount(),0);}
-    char r[4]={};recv(s,r,2,0);cout<<"Server reply: "<<r<<"\n";close(s);}
+
+#pragma comment(lib, "ws2_32.lib")
+
+bool receiveAll(SOCKET s, char* data, int size)
+{
+    int received = 0;
+
+    while(received < size)
+    {
+        int n = recv(s, data + received, size - received, 0);
+
+        if(n <= 0)
+            return false;
+
+        received += n;
+    }
+
+    return true;
+}
+
+bool sendAll(SOCKET s, const char* data, int size)
+{
+    int sent = 0;
+
+    while(sent < size)
+    {
+        int n = send(s, data + sent, size - sent, 0);
+
+        if(n <= 0)
+            return false;
+
+        sent += n;
+    }
+
+    return true;
+}
+
+bool receiveString(SOCKET s, string& str)
+{
+    uint32_t length;
+
+    if(!receiveAll(s, (char*)&length, 4))
+        return false;
+
+    length = ntohl(length);
+
+    if(length > 10000)
+        return false;
+
+    str.resize(length);
+
+    return length == 0 ||
+           receiveAll(s, &str[0], length);
+}
+
+bool sendString(SOCKET s, const string& str)
+{
+    uint32_t length = htonl((uint32_t)str.size());
+
+    return sendAll(s, (char*)&length, 4) &&
+           sendAll(s, str.data(), (int)str.size());
+}
+
+int main()
+{
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2,2), &wsa);
+
+    SOCKET serverSocket, clientSocket;
+    sockaddr_in server, client;
+
+    serverSocket = socket(AF_INET, SOCK_STREAM, 0);
+
+    server.sin_family = AF_INET;
+    server.sin_port = htons(5000);
+    server.sin_addr.s_addr = INADDR_ANY;
+
+    bind(serverSocket, (sockaddr*)&server, sizeof(server));
+
+    listen(serverSocket, 1);
+
+    cout << "Server waiting for client..." << endl;
+
+    int len = sizeof(client);
+
+    clientSocket = accept(
+        serverSocket,
+        (sockaddr*)&client,
+        &len
+    );
+
+    cout << "Client connected!" << endl;
+
+    // PART A: HELLO EXCHANGE
+
+    string message;
+
+    if(!receiveString(clientSocket, message))
+        return 1;
+
+    cout << "Client says: " << message << endl;
+
+    sendString(clientSocket, "Hello from Server!");
+
+    // PART B: FILE RECEIVING
+
+    string filename;
+
+    if(!receiveString(clientSocket, filename))
+        return 1;
+
+    uint32_t fileSize;
+
+    if(!receiveAll(clientSocket, (char*)&fileSize, 4))
+        return 1;
+
+    fileSize = ntohl(fileSize);
+
+    cout << "\nReceiving file: " << filename << endl;
+    cout << "File size: " << fileSize << " bytes" << endl;
+
+    ofstream file("received_" + filename, ios::binary);
+
+    if(!file)
+    {
+        sendString(clientSocket, "File creation failed!");
+        return 1;
+    }
+
+    char buffer[4096];
+    uint32_t remaining = fileSize;
+
+    while(remaining > 0)
+    {
+        int chunk = (remaining > sizeof(buffer))
+                    ? sizeof(buffer) : remaining;
+
+        if(!receiveAll(clientSocket, buffer, chunk))
+        {
+            file.close();
+            return 1;
+        }
+
+        file.write(buffer, chunk);
+        remaining -= chunk;
+    }
+
+    file.close();
+
+    sendString(clientSocket, "File received successfully!");
+
+    cout << "File transfer completed!" << endl;
+
+    closesocket(clientSocket);
+    closesocket(serverSocket);
+
+    WSACleanup();
+
+    return 0;
+}
+
+
+
+// client code 
+
+
+#include <iostream>
+#include <fstream>
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <cstdint>
+#include <string>
+#include <limits>
+using namespace std;
+
+#pragma comment(lib, "ws2_32.lib")
+
+bool receiveAll(SOCKET s, char* data, int size)
+{
+    int received = 0;
+
+    while(received < size)
+    {
+        int n = recv(s, data + received, size - received, 0);
+
+        if(n <= 0)
+            return false;
+
+        received += n;
+    }
+
+    return true;
+}
+
+bool sendAll(SOCKET s, const char* data, int size)
+{
+    int sent = 0;
+
+    while(sent < size)
+    {
+        int n = send(s, data + sent, size - sent, 0);
+
+        if(n <= 0)
+            return false;
+
+        sent += n;
+    }
+
+    return true;
+}
+
+bool sendString(SOCKET s, const string& str)
+{
+    uint32_t length = htonl((uint32_t)str.size());
+
+    return sendAll(s, (char*)&length, 4) &&
+           sendAll(s, str.data(), (int)str.size());
+}
+
+bool receiveString(SOCKET s, string& str)
+{
+    uint32_t length;
+
+    if(!receiveAll(s, (char*)&length, 4))
+        return false;
+
+    length = ntohl(length);
+
+    if(length > 10000)
+        return false;
+
+    str.resize(length);
+
+    return length == 0 ||
+           receiveAll(s, &str[0], length);
+}
+
+int main()
+{
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2,2), &wsa);
+
+    SOCKET clientSocket;
+    sockaddr_in server;
+
+    clientSocket = socket(AF_INET, SOCK_STREAM, 0);
+
+    server.sin_family = AF_INET;
+    server.sin_port = htons(5000);
+
+    inet_pton(AF_INET, "127.0.0.1", &server.sin_addr);
+
+    if(connect(clientSocket, (sockaddr*)&server,
+               sizeof(server)) == SOCKET_ERROR)
+    {
+        cout << "Connection failed!" << endl;
+        closesocket(clientSocket);
+        WSACleanup();
+        return 1;
+    }
+
+    cout << "Connected to server!" << endl;
+
+    // PART A: HELLO EXCHANGE
+
+    sendString(clientSocket, "Hello from Client!");
+
+    string reply;
+
+    if(!receiveString(clientSocket, reply))
+        return 1;
+
+    cout << "Server says: " << reply << endl;
+
+    // PART B: FILE TRANSFER
+
+    string path;
+
+    cout << "\nEnter file path to send: ";
+    getline(cin >> ws, path);
+
+    ifstream file(path, ios::binary | ios::ate);
+
+    if(!file)
+    {
+        cout << "Cannot open file!" << endl;
+        return 1;
+    }
+
+    uint64_t size = (uint64_t)file.tellg();
+
+    if(size > UINT32_MAX)
+    {
+        cout << "File must be smaller than 4 GB." << endl;
+        return 1;
+    }
+
+    file.seekg(0);
+
+    size_t pos = path.find_last_of("\\/");
+    string filename = path.substr(pos == string::npos ? 0 : pos + 1);
+
+    if(!sendString(clientSocket, filename))
+        return 1;
+
+    uint32_t fileSize = htonl((uint32_t)size);
+
+    if(!sendAll(clientSocket, (char*)&fileSize, 4))
+        return 1;
+
+    char buffer[4096];
+
+    while(file)
+    {
+        file.read(buffer, sizeof(buffer));
+
+        int count = (int)file.gcount();
+
+        if(count > 0 && !sendAll(clientSocket, buffer, count))
+            return 1;
+    }
+
+    file.close();
+
+    if(!receiveString(clientSocket, reply))
+        return 1;
+
+    cout << "\nServer response: " << reply << endl;
+
+    closesocket(clientSocket);
+    WSACleanup();
+
+    return 0;
 }

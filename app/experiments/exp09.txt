@@ -1,33 +1,91 @@
-EXPERIMENT 9 - RIP ROUTING (Cisco Packet Tracer)
-Topology and addressing same as Exp 8 (R1-R2-R3, LANs 192.168.1/2/3.0, links 10.0.12.0/30 and 10.0.23.0/30).
 
-R1:
- enable
- configure terminal
- router rip
-  version 2
-  no auto-summary
-  network 192.168.1.0
-  network 10.0.0.0
-  passive-interface g0/0
- end
- write memory
-R2:
- router rip
-  version 2
-  no auto-summary
-  network 192.168.2.0
-  network 10.0.0.0
-  passive-interface g0/0
-R3:
- router rip
-  version 2
-  no auto-summary
-  network 192.168.3.0
-  network 10.0.0.0
-  passive-interface g0/0
 
-Verification: show ip route (look for 'R' routes, e.g. R 192.168.3.0/24 [120/2]) | show ip protocols | show ip rip database | debug ip rip
- PC1> ping 192.168.3.10
-Notes: RIP uses hop count (max 15, 16 = unreachable), AD 120, updates every 30 s, UDP port 520 (RIPv2 multicast 224.0.0.9).
-Result: all LANs reachable via dynamic RIP routes.
+3 pc 3r 3s  
+r0
+enable
+configure terminal
+interface g0/0
+no shutdown
+exit
+interface g0/1
+no shutdown
+end
+
+r1
+enable
+configure terminal
+interface g0/0
+no shutdown
+exit
+interface g0/1
+no shutdown
+exit
+interface g0/2
+no shutdown
+end
+
+r2
+enable
+configure terminal
+interface g0/0
+no shutdown
+exit
+interface g0/1
+no shutdown
+end
+
+all turn green
+
+r0 
+enable
+configure terminal
+
+interface g0/0
+ip address 192.168.1.1 255.255.255.0
+no shutdown
+exit
+
+interface g0/1
+ip address 10.0.12.1 255.255.255.252
+no shutdown
+exit
+
+end
+r1
+enable
+configure terminal
+
+interface g0/0
+ip address 192.168.2.1 255.255.255.0
+no shutdown
+exit
+
+interface g0/1
+ip address 10.0.12.2 255.255.255.252
+no shutdown
+exit
+
+interface g0/2
+ip address 10.0.23.1 255.255.255.252
+no shutdown
+exit
+
+end
+r2
+enable
+configure terminal
+
+interface g0/0
+ip address 192.168.3.1 255.255.255.0
+no shutdown
+exit
+
+interface g0/1
+ip address 10.0.23.2 255.255.255.252
+no shutdown
+exit
+
+end
+
+verify-- r1 cli show ip interface brief
+all shows up
