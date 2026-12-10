@@ -1,0 +1,15 @@
+EXPERIMENT 14 - ANALYZE ETHERNET, IP, TCP, UDP HEADERS WITH WIRESHARK
+Setup: two machines (wired via switch/crossover; then repeat over Wi-Fi) running any socket program (Exp 10/13).
+Capture: Wireshark > choose interface (Ethernet / Wi-Fi) > Start. Filters: ip.addr==<peer>, tcp.port==5010, udp.port==6013, arp, icmp.
+Save as .pcapng (File > Save As; choose .pcap if you will use Exp 17's parser).
+
+1) ETHERNET II frame (14 bytes + 4 FCS): Dest MAC 6B | Src MAC 6B | EtherType 2B (0x0800 IPv4, 0x0806 ARP, 0x86DD IPv6) | payload 46-1500B | FCS 4B
+2) IPv4 header (20-60 B): Version(4b) IHL(4b) | DSCP/ECN 1B | Total length 2B | Identification 2B | Flags(3b)+Frag offset(13b) | TTL 1B | Protocol 1B (1 ICMP, 6 TCP, 17 UDP) | Header checksum 2B | Src IP 4B | Dst IP 4B | Options
+3) TCP header (20-60 B): Src port 2B | Dst port 2B | Seq no 4B | Ack no 4B | Data offset(4b)+Reserved+Flags (URG ACK PSH RST SYN FIN) | Window 2B | Checksum 2B | Urgent ptr 2B | Options
+   Observe: 3-way handshake (SYN, SYN-ACK, ACK), data with PSH/ACK, FIN/ACK teardown.
+4) UDP header (8 B): Src port 2B | Dst port 2B | Length 2B | Checksum 2B  (no handshake, no sequence numbers)
+
+Procedure: Select packet > expand layers in Packet Details pane > select a field to highlight its bytes in the Hex pane.
+Fill a table (wired vs wireless): src/dst MAC, EtherType, IP version, TTL, protocol, flags, ports, seq/ack, window, length, checksum.
+Wired vs Wi-Fi: Wi-Fi capture normally shows Ethernet-converted frames (802.11 headers only visible in monitor mode).
+Conclusion: Each layer adds its own header (encapsulation): Data -> TCP/UDP segment -> IP packet -> Ethernet frame.

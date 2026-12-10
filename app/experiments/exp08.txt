@@ -1,0 +1,50 @@
+EXPERIMENT 8 - SINGLE-AREA OSPFv2 (Cisco Packet Tracer)
+Topology: R1 -- R2 -- R3 (serial/gig links), LAN on each router. All in Area 0.
+ R1 LAN 192.168.1.0/24 (G0/0 .1) ; R1-R2 10.0.12.0/30 (R1 G0/1 .1, R2 G0/1 .2)
+ R2 LAN 192.168.2.0/24 (G0/0 .1) ; R2-R3 10.0.23.0/30 (R2 G0/2 .1, R3 G0/1 .2)
+ R3 LAN 192.168.3.0/24 (G0/0 .1)
+Steps: 1) place 3 routers + 3 switches + 3 PCs, 2) assign interface IPs (no shutdown), 3) enable OSPF, 4) verify.
+
+R1:
+ enable
+ configure terminal
+ interface g0/0
+  ip address 192.168.1.1 255.255.255.0
+  no shutdown
+ interface g0/1
+  ip address 10.0.12.1 255.255.255.252
+  no shutdown
+ exit
+ router ospf 1
+  router-id 1.1.1.1
+  network 192.168.1.0 0.0.0.255 area 0
+  network 10.0.12.0 0.0.0.3 area 0
+  passive-interface g0/0
+ end
+ write memory
+
+R2:
+ interface g0/0 -> ip address 192.168.2.1 255.255.255.0 ; no shutdown
+ interface g0/1 -> ip address 10.0.12.2 255.255.255.252 ; no shutdown
+ interface g0/2 -> ip address 10.0.23.1 255.255.255.252 ; no shutdown
+ router ospf 1
+  router-id 2.2.2.2
+  network 192.168.2.0 0.0.0.255 area 0
+  network 10.0.12.0 0.0.0.3 area 0
+  network 10.0.23.0 0.0.0.3 area 0
+  passive-interface g0/0
+
+R3:
+ interface g0/0 -> ip address 192.168.3.1 255.255.255.0 ; no shutdown
+ interface g0/1 -> ip address 10.0.23.2 255.255.255.252 ; no shutdown
+ router ospf 1
+  router-id 3.3.3.3
+  network 192.168.3.0 0.0.0.255 area 0
+  network 10.0.23.0 0.0.0.3 area 0
+  passive-interface g0/0
+
+PC gateways: 192.168.x.1 ; PC IPs 192.168.x.10.
+Verification: show ip ospf neighbor | show ip route ospf | show ip ospf interface brief | show ip protocols
+ PC1> ping 192.168.3.10 ; tracert 192.168.3.10
+Optional: ip ospf cost 10 on an interface; default-information originate.
+Result: OSPF neighbors reach FULL state and routes marked 'O' appear in routing table.
