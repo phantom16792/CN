@@ -1,22 +1,161 @@
-// Exp 1: Line coding. Compile: g++ -std=c++17 exp01.cpp -o exp01   Run: ./exp01 10110010
-#include <bits/stdc++.h>
+#include <iostream>
+#include <vector>
 using namespace std;
-typedef vector<int> V;
-V unipolarNRZ(const string&b){V o;for(char c:b)o.push_back(c=='1');return o;}
-V polarNRZ(const string&b){V o;for(char c:b)o.push_back(c=='1'?1:-1);return o;}
-V nrzI(const string&b){V o;int l=-1;for(char c:b){if(c=='1')l=-l;o.push_back(l);}return o;}          // 1 => transition
-V bipolarAMI(const string&b){V o;int last=-1;for(char c:b){if(c=='1'){last=-last;o.push_back(last);}else o.push_back(0);}return o;}
-V manchester(const string&b){V o;for(char c:b){if(c=='1'){o.push_back(-1);o.push_back(1);}else{o.push_back(1);o.push_back(-1);}}return o;} // IEEE 802.3
-V diffManchester(const string&b){V o;int l=-1;for(char c:b){if(c=='0')l=-l;o.push_back(l);l=-l;o.push_back(l);}return o;}     // 0 => transition at start
-void plot(const string&name,const V&lv,bool half){
-  V s;for(int l:lv){s.push_back(l);if(!half)s.push_back(l);}
-  cout<<"\n"<<name<<"\nLevels: ";for(int l:lv)cout<<l<<' ';cout<<"\n";
-  set<int,greater<int>> u(s.begin(),s.end());
-  for(int L:u){printf("%+d | ",L);for(int x:s)cout<<(x==L?"##":"  ");cout<<"\n";}
+
+// void draw(vector<int> v)
+// {
+//     for(int y=5; y>=-5; y-=5)
+//     {
+//         if(y == 5) cout << "+5 |";
+//         else if(y == 0) cout << " 0 |";
+//         else cout << "-5 |";
+
+//         for(int i=0; i<v.size(); i++)
+//         {
+//             if(v[i] == y)
+//                 cout << "------";
+//             else
+//                 cout << "      ";
+
+//             if(i < v.size()-1 && v[i] != v[i+1])
+//                 cout << "|";
+//             else
+//                 cout << " ";
+//         }
+//         cout << endl;
+//     }
+
+//     cout << "    ";
+//     for(int i=0; i<v.size(); i++)
+//         cout << "------";
+//     cout << " Time\n\n";
+// }
+void draw(vector<int> v)
+{
+    int n = v.size();
+    int w = 6;
+
+    int levels[] = {5, 0, -5};
+
+    for(int r=0; r<3; r++)
+    {
+        if(r==0) cout << "+5 |";
+        else if(r==1) cout << " 0 |";
+        else cout << "-5 |";
+
+        string line(n*w, ' ');
+
+        // Horizontal lines
+        for(int i=0; i<n; i++)
+        {
+            if(v[i] == levels[r])
+                for(int j=i*w; j<(i+1)*w; j++)
+                    line[j] = '-';
+        }
+
+        // Vertical transitions
+        for(int i=0; i<n-1; i++)
+        {
+            int a = (v[i] == 5) ? 0 : (v[i] == 0) ? 1 : 2;
+            int b = (v[i+1] == 5) ? 0 : (v[i+1] == 0) ? 1 : 2;
+
+            if(r >= min(a,b) && r <= max(a,b))
+                line[(i+1)*w-1] = '|';
+        }
+
+        cout << line << endl;
+    }
+
+    cout << "    ";
+    for(int i=0; i<n*w; i++)
+        cout << "-";
+    cout << endl << "    ";
+
+    for(int i=0; i<n; i++)
+        cout << "  " << i << "   ";
+
+    cout << "\n    Time\n\n";
 }
-int main(int argc,char**argv){
-  string b=argc>1?argv[1]:"10110010";cout<<"Input bits: "<<b<<"\n";
-  plot("Unipolar NRZ",unipolarNRZ(b),false);plot("Polar NRZ-L",polarNRZ(b),false);
-  plot("NRZ-Inverted",nrzI(b),false);plot("Bipolar AMI",bipolarAMI(b),false);
-  plot("Manchester",manchester(b),true);plot("Differential Manchester",diffManchester(b),true);
+
+int main()
+{
+    int n, a[100];
+    cout << "Enter number of bits: ";
+    cin >> n;
+
+    cout << "Enter bits: ";
+    for(int i=0; i<n; i++)
+    {
+        char b;
+        cin >> b;
+        a[i] = b-'0';
+    }
+
+    vector<int> v;
+    int level = 1;
+
+    // Unipolar NRZ
+    cout << "\nUnipolar NRZ\n";
+    for(int i=0; i<n; i++)
+        v.push_back(a[i] ? 5 : 0);
+    draw(v);
+
+    // Polar NRZ-L
+    v.clear();
+    cout << "Polar NRZ-L\n";
+    for(int i=0; i<n; i++)
+        v.push_back(a[i] ? -5 : 5);
+    draw(v);
+
+    // Polar NRZ-I
+    v.clear();
+    level = 1;
+    cout << "Polar NRZ-I\n";
+    for(int i=0; i<n; i++)
+    {
+        if(a[i]) level = -level;
+        v.push_back(level*5);
+    }
+    draw(v);
+
+    // Bipolar AMI
+    v.clear();
+    level = 1;
+    cout << "Bipolar AMI\n";
+    for(int i=0; i<n; i++)
+    {
+        if(a[i])
+        {
+            v.push_back(level*5);
+            level = -level;
+        }
+        else v.push_back(0);
+    }
+    draw(v);
+
+    // Manchester
+    v.clear();
+    cout << "Manchester\n";
+    for(int i=0; i<n; i++)
+    {
+        v.push_back(a[i] ? -5 : 5);
+        v.push_back(a[i] ? 5 : -5);
+    }
+    draw(v);
+
+    // Differential Manchester
+    v.clear();
+    level = 1;
+    cout << "Differential Manchester\n";
+    for(int i=0; i<n; i++)
+    {
+        if(a[i] == 0) level = -level;
+        v.push_back(level*5);
+        level = -level;
+        v.push_back(level*5);
+    }
+    draw(v);
+
+    return 0;
 }
+ 
